@@ -38,6 +38,8 @@ def corrected_distance(p: float) -> float:
     Returns 30 for p >= 0.75 as the formula becomes undefined."""
     if p >= 0.75:
         return 30.0
+    if p == 0:
+        return 0.0  # avoids -0.0 from -0.75 * log(1)
     return -0.75 * math.log(1 - (4/3) * p)
 
 

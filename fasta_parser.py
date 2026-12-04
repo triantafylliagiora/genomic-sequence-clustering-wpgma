@@ -57,37 +57,55 @@ def check_duplicates_label_sequence(label: str, sequence: str, seen_labels: Set[
 
 
 def ParseSeqFile(fasta: str) -> list[Tuple[str, str]]:
-    """Parse a fasta file where each line must contain:
-        >label sequence
-    The function validates the formatting, the uniqueness and the allowed characters.
-    It returns list(tuple(str, str))."""
+    """Parse a FASTA file into a list of (label, sequence) tuples.
+
+    Two layouts are accepted, and can be mixed:
+      * one record per line:  >label ACGTACGT
+      * standard FASTA:       >label [optional description]
+                              ACGTACGT
+                              ACGT...      (sequence may span several lines)
+    In the standard layout the label is the first word of the header.
+    The function validates the formatting, label uniqueness and allowed characters (A, C, G, T)."""
     try:
         with open(fasta, 'r') as f:
             lines = f.readlines()
     except FileNotFoundError:
         raise Exception("malformed input")
 
-    parsed_list = []
-    seen_labels = set()
-    seen_sequences = set()
-
+    records = []          # [label, list_of_sequence_chunks, one_line_format]
     for line in lines:
         line = line.rstrip('\n')
-
         if check_line_empty_or_whitespace(line):
             continue
 
-        check_line_starts_with_arrow(line)
-        content = line[1:].lstrip()
+        if line.lstrip().startswith('>'):
+            content = line.lstrip()[1:].strip()
+            parts = content.split(None, 1)
+            if not parts:
+                raise Exception("malformed input")
+            label = parts[0]
+            validate_label_not_empty(label)
+            rest = parts[1] if len(parts) > 1 else ""
+            # One-line format if everything after the label is sequence characters
+            candidate = normalize_sequence_whitespace(rest)
+            if candidate and all(c in 'ACGT' for c in candidate):
+                records.append([label, [candidate], True])
+            else:
+                records.append([label, [], False])   # header only (rest = description)
+        else:
+            # A sequence line must follow a standard-FASTA header
+            if not records or records[-1][2]:
+                raise Exception("malformed input")
+            records[-1][1].append(normalize_sequence_whitespace(line))
 
-        label, seq_part = extract_label_and_sequence_parts(content)
-        validate_label_not_empty(label)
-
-        sequence = normalize_sequence_whitespace(seq_part)
+    parsed_list = []
+    seen_labels = set()
+    seen_sequences = set()
+    for label, chunks, _ in records:
+        sequence = "".join(chunks)
         validate_sequence_not_empty(sequence)
         validate_sequence_characters(sequence)
         check_duplicates_label_sequence(label, sequence, seen_labels, seen_sequences)
-
         parsed_list.append((label, sequence))
 
     return parsed_list

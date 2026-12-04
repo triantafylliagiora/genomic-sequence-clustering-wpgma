@@ -7,7 +7,7 @@ import sys
 from fasta_parser import ParseSeqFile
 from sequence_alignment import AlignByDP
 from distance_matrix import ComputeDistMatrix
-from clustering import Cluster
+from clustering import ClusterWithHeights
 
 
 def print_separator():
@@ -22,7 +22,7 @@ def main():
     if len(sys.argv) < 2:
         print("Usage: python demo.py <fasta_file>")
         print("\nExample:")
-        print("  python demo.py example_sequences.fasta")
+        print("  python demo.py examples/toy_one_line.fasta")
         sys.exit(1)
     
     fasta_file = sys.argv[1]
@@ -87,9 +87,9 @@ def main():
         print("Method: WPGMA (Weighted Pair Group Method with Arithmetic Mean)")
         print_separator()
         
-        tree = Cluster(distance_matrix, labels)
+        tree, _ = ClusterWithHeights(distance_matrix, labels)
         
-        print("Phylogenetic tree (Newick-like format):\n")
+        print("Phylogenetic tree (Newick format, with branch lengths):\n")
         print(f"  {tree}\n")
         
         print_separator()
