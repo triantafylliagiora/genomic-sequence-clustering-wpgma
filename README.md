@@ -1,157 +1,77 @@
-# Genomic Clustering Tool
+# Sequence clustering with WPGMA, from scratch
 
-A Python-based bioinformatics pipeline for phylogenetic analysis of genomic sequences using sequence alignment and hierarchical clustering.
+A small Python pipeline that goes from DNA sequences to a tree: Needleman-Wunsch global alignment, Jukes-Cantor distances and WPGMA clustering, each written by hand with only NumPy. The goal was to understand what tools like Clustal or SciPy do under the hood, so the implementation is checked against SciPy in the tests.
 
-## Overview
+MSc course project by Triantafyllia Giora and Jesus Esteban.
 
-This tool performs genomic sequence analysis through four main stages:
-1. **FASTA Parsing** - Validates and parses genomic sequence files
-2. **Sequence Alignment** - Performs pairwise alignment using the Needleman-Wunsch algorithm
-3. **Distance Calculation** - Computes evolutionary distances using Jukes-Cantor correction
-4. **Hierarchical Clustering** - Builds phylogenetic trees using WPGMA (Weighted Pair Group Method with Arithmetic Mean)
+![WPGMA tree for a simulated sequence family](figures/simulated_family_tree.png)
 
-## Features
+*Tree built by this pipeline for 8 simulated 120 bp sequences (`examples/simulated_family.fasta`). The sequences were evolved along a known tree (two clades, A and B, each with two sub-groups), and the pipeline recovers that structure.*
 
--  Robust FASTA file parsing with validation
--  Global sequence alignment (Needleman-Wunsch)
--  Evolutionary distance matrix computation
--  WPGMA clustering for phylogenetic tree construction
--  Handles sequences of varying lengths
--  Input validation and error handling
+## Pipeline
 
-## Installation
+| Step | Module | What it does |
+|---|---|---|
+| 1. Parse | `fasta_parser.py` | Reads standard FASTA (multi-line) or one-record-per-line files; checks labels are unique and sequences only contain A, C, G, T |
+| 2. Align | `sequence_alignment.py` | Needleman-Wunsch global alignment for every pair (match +5, mismatch −2, linear gap −6) |
+| 3. Distance | `distance_matrix.py` | p-distance over ungapped columns, then Jukes-Cantor correction d = −¾ ln(1 − 4p/3); saturated pairs (p ≥ 0.75) get d = 30 |
+| 4. Cluster | `clustering.py` | WPGMA: repeatedly merge the closest pair of clusters, and set the new cluster's distance to every other cluster to the plain average of the two merged rows |
 
-### Prerequisites
-- Python 3.7 or higher
-- pip package manager
+The output is a Newick tree with branch lengths. WPGMA assumes a molecular clock, so the tree is ultrametric: each merge sits at height d/2.
 
-### Setup
+## Quick start
 
-1. Clone the repository:
 ```bash
 git clone https://github.com/triantafylliagiora/genomic-sequence-clustering-wpgma.git
-cd genomic_clustering
-```
-
-2. Install dependencies:
-```bash
+cd genomic-sequence-clustering-wpgma
 pip install -r requirements.txt
+
+python demo.py examples/simulated_family.fasta        # step-by-step output and Newick tree
+python plot_tree.py examples/simulated_family.fasta   # saves tree.png
+python -m pytest tests                                 # 36 tests
 ```
 
-## Usage
+Using the modules directly:
 
-### Quick Start
-
-Run the complete pipeline with the demo script:
-
-```bash
-python demo.py example_sequences.fasta
-```
-
-### Individual Module Usage
-
-#### 1. Parse FASTA File
 ```python
 from fasta_parser import ParseSeqFile
-
-sequences = ParseSeqFile("sequences.fasta")
-# Returns: [(label1, sequence1), (label2, sequence2), ...]
-```
-
-#### 2. Align Sequences
-```python
 from sequence_alignment import AlignByDP
-
-alignments = AlignByDP(sequences)
-# Returns: {(0, 1): (aligned_seq1, aligned_seq2), ...}
-```
-
-#### 3. Compute Distance Matrix
-```python
 from distance_matrix import ComputeDistMatrix
+from clustering import Cluster, ClusterWithHeights
 
-distances = ComputeDistMatrix(alignments)
-# Returns: 2D matrix of evolutionary distances
+seqs = ParseSeqFile("examples/simulated_family.fasta")   # [(label, sequence), ...]
+D = ComputeDistMatrix(AlignByDP(seqs))                    # n x n Jukes-Cantor distances
+labels = [label for label, _ in seqs]
+
+Cluster(D, labels)              # topology only: '(((B2_a,B2_b),(B1_a,B1_b)),...)'
+ClusterWithHeights(D, labels)   # Newick with branch lengths, plus SciPy-style merge table
 ```
 
-#### 4. Perform Clustering
-```python
-from clustering import Cluster
+## Input format
 
-labels = [seq[0] for seq in sequences]
-tree = Cluster(distances, labels)
-# Returns: Newick-like tree string
-```
-
-## Input Format
-
-FASTA files should follow this format:
-```
->Label1 ATCGATCG
->Label2 GCTAGCTA
->Label3 TTAACCGG
-```
-
-**Requirements:**
-- Each line starts with `>`
-- Format: `>Label<whitespace>Sequence`
-- Valid nucleotides: A, C, G, T
-- Unique labels
-- No duplicate sequences
-
-## Algorithms
-
-### Needleman-Wunsch Algorithm
-- **Match score:** +5
-- **Mismatch penalty:** -2
-- **Gap penalty:** -6
-
-### Jukes-Cantor Distance
-Corrects for multiple substitutions at the same site:
-```
-d = -0.75 * ln(1 - (4/3) * p)
-```
-where `p` is the proportion of differing sites.
-
-### WPGMA Clustering
-Builds hierarchical trees by iteratively merging the closest clusters using weighted averaging.
-
-## Project Structure
+Both layouts work and can be mixed:
 
 ```
-genomic_clustering/
-├── fasta_parser.py         # FASTA file parsing and validation
-├── sequence_alignment.py   # Needleman-Wunsch alignment
-├── distance_matrix.py      # Evolutionary distance computation
-├── clustering.py           # WPGMA clustering algorithm
-├── demo.py                 # Full pipeline demonstration
-├── example_sequences.fasta # Sample input file
-├── requirements.txt        # Python dependencies
-├── README.md              # This file
-└── LICENSE                # License information
+>seq1 optional description          >seq1 ACGTACGT
+ACGTACGTACGT                        >seq2 ACGTTCGT
+ACGT
+>seq2
+ACGTTCGTACGA
 ```
 
-## Error Handling
+In the standard layout the label is the first word of the header. In the one-line layout, everything after the label is read as sequence when it contains only A, C, G and T.
 
-The tool validates:
-- File existence and format
-- Sequence composition (only ACGT)
-- Label uniqueness
-- Non-empty sequences and labels
-- Proper FASTA formatting
+## Tests
 
+`tests/test_pipeline.py` covers parsing (both formats, malformed input), alignment, the Jukes-Cantor formula, and clustering. The key check builds random distance matrices and confirms that our WPGMA merge distances match `scipy.cluster.hierarchy.linkage(method="weighted")`, which is WPGMA, on 20 random cases.
+
+## Limitations
+
+- Linear gap penalty, not affine; alignment is O(nm) per pair in pure Python, so this is meant for tens of short sequences, not genomes.
+- Pairwise alignments are done independently (no multiple sequence alignment), and gapped columns are ignored when counting differences.
+- WPGMA gives correct trees only when rates are roughly equal across lineages. Neighbour-joining or maximum likelihood would be the next step for real data.
+- `examples/toy_one_line.fasta` uses primate names as labels, but the sequences are invented 16 bp strings for demonstration only.
 
 ## License
 
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
-
-## Authors
-
-Triantafyllia Giora
-Jesus Esteban
-
-## Acknowledgments
-
-- Needleman-Wunsch algorithm for sequence alignment
-- Jukes-Cantor model for evolutionary distance
-- WPGMA method for hierarchical clustering
+MIT, see `LICENSE`.

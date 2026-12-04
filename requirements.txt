@@ -1,1 +1,6 @@
 numpy>=1.20.0
+
+# Only for plot_tree.py and the tests
+matplotlib>=3.5
+scipy>=1.8
+pytest>=7
